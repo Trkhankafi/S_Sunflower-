@@ -73,7 +73,7 @@ function buildAtlas(){
 
 /* ---------------- geometry builders ---------------- */
 const RC=0.34;
-const T={pos:[],uv:[],col:[],hi:[],idx:[]};
+const newT=()=>({pos:[],uv:[],col:[],hi:[],idx:[]});const centerT=newT();let T=centerT;
 const intro={pos:[],start:[],col:[],delay:[],size:[],ph:[]};
 function strip(top,bot,cell,col,hi){
   const n=top.length-1,b=T.pos.length/3;
@@ -84,7 +84,7 @@ function strip(top,bot,cell,col,hi){
   }
   for(let k=0;k<n;k++){const a=b+k*2;T.idx.push(a,a+1,a+2,a+1,a+3,a+2)}
   const mid=top[n>>1],mb=bot[n>>1];
-  intro.pos.push((mid[0]+mb[0])/2,(mid[1]+mb[1])/2,(mid[2]+mb[2])/2);
+  {const z=.04+R()*.62,rr=(.05+.27*Math.sqrt(1-z/.7))*Math.sqrt(R()),a=R()*6.28;intro.pos.push(Math.cos(a)*rr,Math.sin(a)*rr,z)}
   intro.start.push(gauss()*.45,gauss()*.5,gauss()*.35);intro.col.push(...col);intro.delay.push(R()*1.1);intro.size.push(.022);intro.ph.push(R()*6.28);
 }
 const hex=h=>{const n=parseInt(h.slice(1),16);return[(n>>16&255)/255,(n>>8&255)/255,(n&255)/255]};
@@ -97,7 +97,7 @@ function makePetal(th,r0,r1,wd,back){
   P.pt=(u,v)=>{const r=r0+u*P.L,c=Math.cos(th),s=Math.sin(th),vv=v+P.bend*u*u;
     const z=P.z0+P.lift*u-P.droop*u*u*u-1.6*v*v+P.tw*v*u;
     return[c*r-s*vv,s*r+c*vv,z]};
-  petals.push(P);
+  petals.push(P);P.T=T=newT();P.close=back?1.72:1.92;P.delay=(back?0:.55)+R()*.45;
   const fs=back?.0165:.0175,lh=fs*1.32,qh=fs*CH/AF;
   const base=hex(back?'#d0601a':'#ff8a1e'),mid=hex(back?'#f09a2a':'#ffc13c'),tip=hex(back?'#ffbe55':'#fff0a0');
   const rev=Math.cos(th)<-0.05,sg=rev?-1:1;
@@ -126,7 +126,7 @@ function buildHead(){
   const NB=17;
   for(let i=0;i<NB;i++)makePetal(i/NB*Math.PI*2+(R()-.5)*.08,.27,.98+(R()-.5)*.07,.118,true);
   for(let i=0;i<NB;i++)makePetal((i+.5)/NB*Math.PI*2+(R()-.5)*.08,.27,.86+(R()-.5)*.07,.102,false);
-  const fs=.0135,lh=fs*1.45,qh=fs*CH/AF;
+  T=centerT;const fs=.0135,lh=fs*1.45,qh=fs*CH/AF;
   for(let r=RC-.02;r>.085;r-=lh){
     const f=(RC-r)/RC,circ=2*Math.PI*r;let used=0,ph=R()*6.28;
     for(let g=0;g<80;g++){
@@ -144,7 +144,7 @@ function buildHead(){
 }
 
 /* ---------------- three.js scene ---------------- */
-let fireMat,heartMat,halo,renderer,scene,camera,composer,bloom,flower,head,textMat,introMat,stemMat,dustMat,starMat,sparkMat,curve,rollCurve;
+let disc,fireMat,heartMat,halo,renderer,scene,camera,composer,bloom,flower,head,textMat,introMat,stemMat,dustMat,starMat,sparkMat,curve,rollCurve;
 const pr=Math.min(2,window.devicePixelRatio||1);
 function dotTex(star){
   const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d');
@@ -187,36 +187,40 @@ function build(){
 
   flower=new THREE.Group();scene.add(flower);head=new THREE.Group();flower.add(head);
   // text mesh
-  const g=new THREE.BufferGeometry();
-  g.setAttribute('position',new THREE.Float32BufferAttribute(T.pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(T.uv,2));
-  g.setAttribute('color',new THREE.Float32BufferAttribute(T.col,3));g.setAttribute('aHi',new THREE.Float32BufferAttribute(T.hi,1));g.setIndex(T.idx);
+  const mkText=o=>{const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.Float32BufferAttribute(o.pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(o.uv,2));
+    g.setAttribute('color',new THREE.Float32BufferAttribute(o.col,3));g.setAttribute('aHi',new THREE.Float32BufferAttribute(o.hi,1));g.setIndex(o.idx);return g};
   atlasTex=new THREE.CanvasTexture(atlas);atlasTex.anisotropy=renderer.capabilities.getMaxAnisotropy();
   textMat=new THREE.ShaderMaterial({uniforms:{map:{value:atlasTex},uOp:{value:0},uT:{value:0}},transparent:true,depthWrite:false,side:THREE.DoubleSide,
     vertexShader:`attribute vec3 color;attribute float aHi;varying vec2 vUv;varying vec3 vC;varying float vH;uniform float uT;
       void main(){vUv=uv;vC=color;vH=aHi*(0.75+0.25*sin(uT*3.0+position.x*40.0+position.y*31.0));gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
     fragmentShader:`uniform sampler2D map;uniform float uOp;varying vec2 vUv;varying vec3 vC;varying float vH;
       void main(){float a=texture2D(map,vUv).a;gl_FragColor=vec4(vC*(1.0+vH*0.8),a*uOp);}`});
-  head.add(new THREE.Mesh(g,textMat));
+  disc=new THREE.Group();head.add(disc);disc.add(new THREE.Mesh(mkText(centerT),textMat));
   // petal backings + glowing edges
   const backMat=new THREE.MeshBasicMaterial({color:0x2a1106,side:THREE.DoubleSide}),backMat2=new THREE.MeshBasicMaterial({color:0x1f0c04,side:THREE.DoubleSide});
   const edgeMat=new THREE.LineBasicMaterial({color:0xffc35a,transparent:true,opacity:.85}),edgeMat2=new THREE.LineBasicMaterial({color:0xe88a2c,transparent:true,opacity:.6});
   for(const P of petals){
+    const B=P.pt(0,0),grp=new THREE.Group(),inner=new THREE.Group();
+    grp.position.set(...B);inner.position.set(-B[0],-B[1],-B[2]);grp.add(inner);head.add(grp);
+    P.grp=grp;P.axis=new THREE.Vector3(-Math.sin(P.th),Math.cos(P.th),0);
+    inner.add(new THREE.Mesh(mkText(P.T),textMat));
     const NU=18,NV=6,pos=[],idx=[];
     for(let i=0;i<=NU;i++)for(let j=0;j<=NV;j++){const u=i/NU,w=P.hw(u),v=-w+2*w*j/NV;pos.push(...P.pt(u,v))}
     for(let i=0;i<NU;i++)for(let j=0;j<NV;j++){const a=i*(NV+1)+j,c=a+NV+1;idx.push(a,c,a+1,a+1,c,c+1)}
     const bg=new THREE.BufferGeometry();bg.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));bg.setIndex(idx);
-    head.add(new THREE.Mesh(bg,P.back?backMat2:backMat));
+    inner.add(new THREE.Mesh(bg,P.back?backMat2:backMat));
     const ep=[];for(let i=0;i<=30;i++){const p=P.pt(i/30,P.hw(i/30));p[2]+=.003;ep.push(new THREE.Vector3(...p))}
     for(let i=30;i>=0;i--){const p=P.pt(i/30,-P.hw(i/30));p[2]+=.003;ep.push(new THREE.Vector3(...p))}
-    head.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(ep),P.back?edgeMat2:edgeMat));
+    inner.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(ep),P.back?edgeMat2:edgeMat));
   }
   const dpos=[],didx=[],DR=24,DA=64;
   for(let i=0;i<=DR;i++)for(let j=0;j<=DA;j++){const r=RC*i/DR,a=j/DA*Math.PI*2;dpos.push(Math.cos(a)*r,Math.sin(a)*r,domeZ(r))}
   for(let i=0;i<DR;i++)for(let j=0;j<DA;j++){const a=i*(DA+1)+j,c=a+DA+1;didx.push(a,c,a+1,a+1,c,c+1)}
   const dg=new THREE.BufferGeometry();dg.setAttribute('position',new THREE.Float32BufferAttribute(dpos,3));dg.setIndex(didx);
-  head.add(new THREE.Mesh(dg,new THREE.MeshBasicMaterial({color:0x2b1307,side:THREE.DoubleSide})));
+  disc.add(new THREE.Mesh(dg,new THREE.MeshBasicMaterial({color:0x2b1307,side:THREE.DoubleSide})));
   const ring=[];for(let j=0;j<=96;j++){const a=j/96*Math.PI*2;ring.push(new THREE.Vector3(Math.cos(a)*RC,Math.sin(a)*RC,.004))}
-  head.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(ring),new THREE.LineBasicMaterial({color:0xffa94a,transparent:true,opacity:.8})));
+  disc.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(ring),new THREE.LineBasicMaterial({color:0xffa94a,transparent:true,opacity:.8})));
   // green back of head
   const bk=new THREE.Mesh(new THREE.CircleGeometry(.5,48),new THREE.MeshBasicMaterial({color:0x0d2a18}));bk.position.z=-.08;bk.rotation.y=Math.PI;head.add(bk);
 
@@ -280,7 +284,9 @@ function build(){
 }
 
 /* ---------------- camera path ---------------- */
-const LOOP=24,INTRO=3.6;let KT=[];
+const LOOP=24,INTRO=6.8,BS=3.0,BD=2.8;
+const easeBack=x=>{const c1=1.25,c3=c1+1;return 1+c3*Math.pow(x-1,3)+c1*Math.pow(x-1,2)};
+const qa=new THREE.Quaternion();let KT=[];
 function buildPath(){
   const asp=innerWidth/innerHeight,tv=Math.tan(19*Math.PI/180);
   const dH=(4.5/.62)/(2*tv),dW=(2.35/.92)/asp/(2*tv),d=Math.max(dH,dW);
@@ -331,14 +337,18 @@ function frame(now){
   camera.up.copy(up);camera.lookAt(c.t);
   flower.rotation.y=.12*Math.sin(t*.45);flower.rotation.x=.04*Math.sin(t*.37);
   head.rotation.z=.05*Math.sin(t*.25);
-  textMat.uniforms.uOp.value=inIntro?sstep(2.1,3.5,t):1;textMat.uniforms.uT.value=t;
-  introMat.uniforms.uT.value=t;introMat.uniforms.uAlpha.value=1-sstep(2.6,INTRO+.4,t);introMat.visible=t<INTRO+.5;
+  let open=0;
+  for(const P of petals){const x=clamp((t-BS-P.delay)/BD,0,1),e=easeBack(x);open+=x;
+    qa.setFromAxisAngle(P.axis,-((1-e)*P.close+.035*Math.sin(t*.8+P.th*3)));P.grp.quaternion.copy(qa);P.grp.scale.setScalar(lerp(.62,1,Math.min(1,e)))}
+  open/=petals.length;disc.scale.setScalar(lerp(.55,1,sstep(0,1,(t-BS-.6)/BD)));
+  textMat.uniforms.uOp.value=sstep(1.6,2.6,t);textMat.uniforms.uT.value=t;
+  introMat.uniforms.uT.value=t;introMat.uniforms.uAlpha.value=1-sstep(1.9,3.1,t);introMat.visible=t<3.2;
   stemMat.uniforms.uT.value=t;dustMat.uniforms.uT.value=t;starMat.uniforms.uT.value=t;sparkMat.uniforms.uT.value=t;
   const dist=c.p.distanceTo(c.t),wide=sstep(curve.dw*.55,curve.dw*.85,dist);
   dustMat.uniforms.uAlpha.value=(inIntro?sstep(1,3,t):1)*sstep(2,5,dist);
-  titleEl.style.opacity=inIntro?sstep(.6,2.2,t):wide;
+  titleEl.style.opacity=inIntro?sstep(INTRO-1.6,INTRO,t):wide;
   fireMat.uniforms.uT.value=t;heartMat.uniforms.uT.value=t;fireMat.uniforms.uAlpha.value=heartMat.uniforms.uAlpha.value=inIntro?sstep(0,2.5,t):1;
-  halo.material.opacity=(inIntro?sstep(1.5,3.5,t):1)*(.2+.07*Math.sin(t*1.3));
+  halo.material.opacity=(.25+.75*open)*sstep(1,3,t)*(.2+.07*Math.sin(t*1.3));
   composer.render();
 }
 
